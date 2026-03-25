@@ -5,6 +5,13 @@ import (
 	"time"
 )
 
+type mockTicker struct {
+	c chan time.Time
+}
+
+func (m *mockTicker) Chan() <-chan time.Time { return m.c }
+func (m *mockTicker) Stop()                 {}
+
 func TestSet(t *testing.T) {
 	t.Run("sets a key that can be retrieved", func(t *testing.T) {
 		c := &Cache{data: make(map[string]CacheItem)}
@@ -87,6 +94,42 @@ func TestDelete(t *testing.T) {
 		got, ok := c.Get("key")
 		if ok || got != "" {
 			t.Errorf("expected (\"\", false), got (%q, %v)", got, ok)
+		}
+	})
+}
+
+func TestCleanup(t *testing.T) {
+	t.Run("removes expired items on tick", func(t *testing.T) {
+		c := &Cache{data: make(map[string]CacheItem)}
+		c.Set("expired", "value", -time.Second)
+
+		ticker := &mockTicker{c: make(chan time.Time, 1)}
+		go c.Cleanup(ticker)
+
+		ticker.c <- time.Now()
+		time.Sleep(10 * time.Millisecond)
+		ticker.Stop()
+
+		_, ok := c.Get("expired")
+		if ok {
+			t.Error("expected expired key to be removed after cleanup")
+		}
+	})
+
+	t.Run("keeps non-expired items on tick", func(t *testing.T) {
+		c := &Cache{data: make(map[string]CacheItem)}
+		c.Set("valid", "value", time.Minute)
+
+		ticker := &mockTicker{c: make(chan time.Time, 1)}
+		go c.Cleanup(ticker)
+
+		ticker.c <- time.Now()
+		time.Sleep(10 * time.Millisecond)
+		ticker.Stop()
+
+		got, ok := c.Get("valid")
+		if !ok || got != "value" {
+			t.Errorf("expected (value, true), got (%q, %v)", got, ok)
 		}
 	})
 }

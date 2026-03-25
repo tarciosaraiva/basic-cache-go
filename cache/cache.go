@@ -21,7 +21,7 @@ func NewCache() *Cache {
 		data: make(map[string]CacheItem),
 	}
 
-	go cache.Cleanup()
+	go cache.Cleanup(&realTicker{time.NewTicker(5 * time.Second)})
 	return cache
 }
 
@@ -68,12 +68,24 @@ func (c *Cache) Delete(key string) string {
 	return item.value
 }
 
+// Ticker is an interface for a time ticker, allowing for easy mocking in tests
+type Ticker interface {
+	Chan() <-chan time.Time
+	Stop()
+}
+
+type realTicker struct {
+	t *time.Ticker
+}
+
+func (r *realTicker) Chan() <-chan time.Time { return r.t.C }
+func (r *realTicker) Stop()                 { r.t.Stop() }
+
 // Cleanup runs a timer that constantly checks for expired entries
-func (c *Cache) Cleanup() {
-	ticker := time.NewTicker(5 * time.Second)
+func (c *Cache) Cleanup(ticker Ticker) {
 	defer ticker.Stop()
 
-	for range ticker.C {
+	for range ticker.Chan() {
 		c.mutex.Lock()
 		now := time.Now().UnixNano()
 
